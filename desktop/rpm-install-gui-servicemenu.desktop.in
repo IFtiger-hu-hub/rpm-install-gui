@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+MimeType=application/x-rpm;application/x-redhat-package-manager;
+Actions=install;
+
+[Desktop Action install]
+Name=Install with RPM Package Installer
+Name[zh_CN]=使用 RPM 软件包安装器安装
+Icon=rpm-install-gui
+Exec=__BIN__ %F

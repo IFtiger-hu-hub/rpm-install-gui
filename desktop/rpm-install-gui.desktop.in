@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=RPM Package Installer
+Name[zh_CN]=RPM 软件包安装器
+GenericName=RPM Installer
+GenericName[zh_CN]=RPM 安装器
+Comment=Inspect and install local RPM packages graphically
+Comment[zh_CN]=图形化查看并安装本地 RPM 软件包
+Exec=__BIN__ %F
+Icon=rpm-install-gui
+Terminal=false
+Categories=System;PackageManager;
+MimeType=application/x-rpm;application/x-redhat-package-manager;
+StartupNotify=true
+StartupWMClass=rpm-install-gui

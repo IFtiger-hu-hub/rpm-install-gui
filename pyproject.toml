@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rpm-install-gui"
+version = "0.2.0"
+description = "Graphical RPM package installer for openSUSE (PyQt6 + zypper + pkexec)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "PyQt6>=6.4",
+]
+
+[project.scripts]
+rpm-install-gui = "rpm_install_gui.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

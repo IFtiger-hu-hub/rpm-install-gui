@@ -1,0 +1,57 @@
+name: CI & RPM Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install PyQt6 and test tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install PyQt6
+      - name: Lint shell scripts
+        run: bash -n scripts/install.sh scripts/uninstall.sh scripts/build-rpm.sh
+      - name: Run unit tests (non-GUI + XML/security)
+        run: PYTHONPATH=src python3 -m unittest tests.test_signature tests.test_zypper tests.test_helper_security tests.test_launcher -v
+
+  build-rpm:
+    needs: test
+    runs-on: ubuntu-latest
+    container:
+      image: opensuse/tumbleweed
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build and test dependencies
+        run: |
+          zypper --non-interactive refresh
+          zypper --non-interactive install --no-recommends rpm-build python3 python3-PyQt6 python3-rpm tar gzip awk
+      - name: Run full test suite on openSUSE
+        run: |
+          QT_QPA_PLATFORM=offscreen PYTHONPATH=src python3 -m unittest discover -s tests -v
+      - name: Build noarch RPM
+        run: ./scripts/build-rpm.sh
+      - name: Upload RPM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpm-install-gui-noarch-rpm
+          path: dist/*.rpm
+      - name: Attach RPM to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zypper --non-interactive install --no-recommends gh || true
+          gh release upload "${GITHUB_REF_NAME}" dist/*.rpm --clobber

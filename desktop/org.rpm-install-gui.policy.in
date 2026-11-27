@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>rpm-install-gui</vendor>
+  <vendor_url>https://github.com/IFtiger-hu-hub/rpm-install-gui</vendor_url>
+  <action id="org.rpm-install-gui.install">
+    <description>Install local RPM packages</description>
+    <description xml:lang="zh_CN">安装本地 RPM 软件包</description>
+    <message>Authentication is required to install local RPM packages</message>
+    <message xml:lang="zh_CN">安装本地 RPM 软件包需要管理员权限</message>
+    <icon_name>rpm-install-gui</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">__HELPER__</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
+  </action>
+</policyconfig>
