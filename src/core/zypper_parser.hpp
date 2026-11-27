@@ -1,0 +1,57 @@
+#pragma once
+
+#include "core/models.hpp"
+
+#include <QHash>
+#include <QList>
+#include <QPair>
+#include <QSet>
+#include <QXmlStreamReader>
+
+namespace rpm_gui {
+
+/// Incremental QXmlStreamReader state machine for `zypper --xmlout` chunks.
+class ZypperXmlStreamParser {
+public:
+    ZypperXmlStreamParser() = default;
+
+    void reset();
+    QList<InstallEvent> feed(const QString& chunk);
+    QList<InstallEvent> close();
+
+    QStringList errorMessages() const { return errorMessages_; }
+    int totalAffectedPackages() const;
+    int summaryCount(const QString& bucket) const { return summaryCounts_.value(bucket, 0); }
+
+private:
+    QList<InstallEvent> drainTokens();
+    QList<InstallEvent> emitPlainLines(const QString& text) const;
+    void handleProgressStart(const QXmlStreamAttributes& attrs, QList<InstallEvent>& out);
+    void handleMessageEnd(QList<InstallEvent>& out);
+
+    QXmlStreamReader reader_;
+    bool xmlBroken_ = false;
+    bool inMessage_ = false;
+    QString currentMessageType_;
+    QString currentMessageBuf_;
+    bool inInstallSummary_ = false;
+    QString currentSummaryBucket_;
+
+    QHash<QPair<QString, QString>, int> phaseMaxPercent_;
+    QSet<QPair<QString, QString>> phaseDone_;
+    QStringList errorMessages_;
+    QHash<QString, int> summaryCounts_{
+        {QStringLiteral("to-install"), 0},
+        {QStringLiteral("to-upgrade"), 0},
+        {QStringLiteral("to-reinstall"), 0},
+        {QStringLiteral("to-downgrade"), 0},
+    };
+};
+
+/// Build helper arguments for the zypper backend.
+QStringList buildZypperHelperArgs(const InstallOptions& options);
+
+/// Translate zypper/pkexec exit codes and XML errors into a concise user diagnosis.
+QString explainExitCode(int exitCode, const QStringList& errorMessages, const QString& rawLogs = {});
+
+}  // namespace rpm_gui

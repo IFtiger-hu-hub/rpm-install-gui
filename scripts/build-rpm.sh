@@ -25,8 +25,9 @@ mkdir -p "$TOPDIR"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} "$STAGE_DIR"
 
 tar -C "$ROOT" \
   --exclude='.git' \
-  --exclude='dist' \
   --exclude='build' \
+  --exclude='build-*' \
+  --exclude='dist' \
   --exclude='*.rpm' \
   --exclude='__pycache__' \
   --exclude='.pytest_cache' \
@@ -37,7 +38,7 @@ tar -C "$WORK_TMP" -czf "$TOPDIR/SOURCES/${NAME}-${VERSION}.tar.gz" "${NAME}-${V
 rpmbuild --define "_topdir $TOPDIR" -bb "$SPEC"
 
 mkdir -p "$ROOT/dist"
-BUILT_RPM="$(find "$TOPDIR/RPMS" -type f -name '*.rpm' | head -n 1)"
+BUILT_RPM="$(find "$TOPDIR/RPMS" -type f -name "${NAME}-${VERSION}-*.rpm" | grep -v debug | head -n 1 || true)"
 if [[ -z "$BUILT_RPM" || ! -f "$BUILT_RPM" ]]; then
   echo "未找到生成的 RPM 文件" >&2
   exit 1

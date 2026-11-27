@@ -5,11 +5,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOME_DIR="${HOME:?需要设置 HOME 环境变量}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME_DIR/.local/share}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME_DIR/.config}"
-BIN_DIR="$HOME_DIR/.local/bin"
-APP_HOME="$DATA_HOME/rpm-install-gui"
+LOCAL_PREFIX="$HOME_DIR/.local"
+BIN_DIR="$LOCAL_PREFIX/bin"
+LIBEXEC_DIR="$LOCAL_PREFIX/libexec/rpm-install-gui"
 LAUNCHER="$BIN_DIR/rpm-install-gui"
+HELPER_PATH="$LIBEXEC_DIR/rpm-install-gui-helper"
 ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
-PYTHON_BIN="/usr/bin/python3"
 
 WITH_POLKIT=0
 for arg in "$@"; do
@@ -23,7 +24,7 @@ for arg in "$@"; do
 
 选项:
   --with-polkit   可选，通过 sudo 安装 Polkit 策略文件到 /usr/share/polkit-1/actions/
-                  以定制系统密码弹窗的中文提示文案。默认仅用户态安装，无需 root。
+                  以定制系统密码弹窗的中文提示文案。默认仅用户态编译安装，无需 root。
 USAGE
       exit 0
       ;;
@@ -39,37 +40,42 @@ if [[ "$(id -u)" -eq 0 ]]; then
   exit 1
 fi
 
-if [[ ! -x "$PYTHON_BIN" ]]; then
-  PYTHON_BIN="$(command -v python3)"
+for tool in cmake g++; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "错误：未找到 $tool，请先安装 cmake、gcc-c++、ninja 与 qt6-base-devel。" >&2
+    exit 1
+  fi
+done
+
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+
+GEN_ARGS=()
+if command -v ninja >/dev/null 2>&1; then
+  GEN_ARGS=(-G Ninja)
 fi
 
-if ! "$PYTHON_BIN" -c "import PyQt6" >/dev/null 2>&1; then
-  echo "错误：当前 Python 环境缺少 PyQt6，请先安装 python3-PyQt6。" >&2
-  exit 1
-fi
+cmake -S "$ROOT" -B "$BUILD_TMP" "${GEN_ARGS[@]}" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$LOCAL_PREFIX" \
+  -DCMAKE_INSTALL_LIBEXECDIR="$LOCAL_PREFIX/libexec" \
+  -DBUILD_TESTING=OFF
+
+cmake --build "$BUILD_TMP"
+
+# Remove obsolete Python-era local copy if present.
+rm -rf "$DATA_HOME/rpm-install-gui"
 
 mkdir -p \
   "$BIN_DIR" \
-  "$APP_HOME" \
+  "$LIBEXEC_DIR" \
   "$ICON_DIR" \
   "$DATA_HOME/applications" \
   "$DATA_HOME/kio/servicemenus" \
   "$CONFIG_HOME"
 
-rm -rf "$APP_HOME/src"
-cp -a "$ROOT/src" "$APP_HOME/src"
-HELPER_PATH="$APP_HOME/src/rpm_install_gui/core/helper.py"
-chmod 755 "$HELPER_PATH"
-
-install -m 644 "$ROOT/assets/rpm-install-gui.svg" "$ICON_DIR/rpm-install-gui.svg"
-
-cat > "$LAUNCHER" << EOF
-#!/usr/bin/env bash
-set -euo pipefail
-export PYTHONPATH="${APP_HOME}/src\${PYTHONPATH:+:\$PYTHONPATH}"
-exec "${PYTHON_BIN}" -m rpm_install_gui.main "\$@"
-EOF
-chmod 755 "$LAUNCHER"
+cmake --install "$BUILD_TMP"
+chmod 755 "$LAUNCHER" "$HELPER_PATH"
 
 render_template() {
   local src_file="$1"
@@ -129,8 +135,9 @@ if command -v timeout >/dev/null 2>&1 && command -v kbuildsycoca6 >/dev/null 2>&
 fi
 
 cat << MSG
-安装完成：
-  启动命令：$LAUNCHER
+编译并安装完成（C++20 + Qt6 Widgets）：
+  主程序：  $LAUNCHER
+  辅助程序：$HELPER_PATH
   应用图标：$ICON_DIR/rpm-install-gui.svg
   应用入口：$DATA_HOME/applications/rpm-install-gui.desktop
   右键菜单：$DATA_HOME/kio/servicemenus/rpm-install-gui.desktop

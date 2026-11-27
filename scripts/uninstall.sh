@@ -23,7 +23,9 @@ rm -f \
   "$DATA_HOME/kio/servicemenus/rpm-install-gui.desktop" \
   "$DATA_HOME/icons/hicolor/scalable/apps/rpm-install-gui.svg"
 
-rm -rf "$DATA_HOME/rpm-install-gui"
+rm -rf \
+  "$HOME_DIR/.local/libexec/rpm-install-gui" \
+  "$DATA_HOME/rpm-install-gui"
 
 if [[ -f "/usr/share/polkit-1/actions/org.rpm-install-gui.policy" ]]; then
   echo "检测到系统 Polkit 策略文件 /usr/share/polkit-1/actions/org.rpm-install-gui.policy，如需移除请执行："
