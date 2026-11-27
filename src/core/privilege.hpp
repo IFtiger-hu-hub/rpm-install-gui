@@ -31,9 +31,11 @@ public:
 
     void start(const InstallOptions& options);
     void requestCancel();
+    void respondToPrompt(const QString& answer, bool isCancel = false);
 
 signals:
     void eventReceived(const rpm_gui::InstallEvent& event);
+    void promptRequested(const rpm_gui::PromptRequest& prompt);
     void finished(const rpm_gui::InstallResult& result);
 
 private slots:
@@ -56,6 +58,7 @@ private:
     QStringList readableLines_;
     QStringList stderrLines_;
     bool cancelRequested_ = false;
+    bool userCancelledPrompt_ = false;
     bool completed_ = false;
 };
 

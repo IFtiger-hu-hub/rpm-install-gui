@@ -98,6 +98,65 @@ private slots:
         QVERIFY(explainExitCode(106, {QStringLiteral("Download failed (404)")})
                     .contains(QStringLiteral("跳过刷新软件源")));
     }
+
+    void parsesLadybirdDependencyConflictPromptAndSolutions() {
+        const QString xmlStream = QStringLiteral(
+            "<?xml version='1.0'?>\n"
+            "<stream>\n"
+            "<message type=\"info\">正在解决软件包依赖关系...</message>\n"
+            "<message type=\"info\">问题：1: 没有软件源能提供要安装的 ladybird-2026.48.0-1.fc44.x86_64 所需的 &quot;liberation-mono-fonts&quot;\n"
+            " 解决方案 1： 不安装 ladybird-2026.48.0-1.fc44.x86_64\n"
+            " 解决方案 2： 通过忽略一些依赖关系来断开 ladybird-2026.48.0-1.fc44.x86_64\n"
+            "</message>\n"
+            "<prompt id=\"1\">\n"
+            "<text>通过数字从上述解决方案中选择或取消？ [1/2/c/d/?] (c): </text>\n"
+            "<option value=\"1\" desc=\"选择解决方案 1\"/>\n"
+            "<option value=\"2\" desc=\"选择解决方案 2\"/>\n"
+            "<option default=\"1\" value=\"c\" desc=\"取消。\"/>\n"
+            "</prompt>\n"
+            "</stream>\n");
+
+        ZypperXmlStreamParser parser;
+        QList<InstallEvent> events;
+        for (int pos = 0; pos < xmlStream.size(); pos += 17) {
+            events.append(parser.feed(xmlStream.mid(pos, 17)));
+        }
+        events.append(parser.close());
+
+        QList<InstallEvent> promptEvents;
+        for (const InstallEvent& evt : events) {
+            if (evt.kind == InstallEvent::Kind::Prompt && evt.prompt.has_value()) {
+                promptEvents.append(evt);
+            }
+        }
+        QCOMPARE(promptEvents.size(), 1);
+        const auto prompt = *promptEvents.first().prompt;
+        QCOMPARE(prompt.id, QStringLiteral("1"));
+        QVERIFY(prompt.problemText.contains(QStringLiteral("ladybird-2026.48.0-1.fc44.x86_64")));
+        QVERIFY(prompt.problemText.contains(QStringLiteral("liberation-mono-fonts")));
+        QCOMPARE(prompt.options.size(), 3);
+        QCOMPARE(prompt.options[0].value, QStringLiteral("1"));
+        QCOMPARE(prompt.options[0].detailedDesc, QStringLiteral("不安装 ladybird-2026.48.0-1.fc44.x86_64"));
+        QCOMPARE(prompt.options[1].value, QStringLiteral("2"));
+        QCOMPARE(prompt.options[1].detailedDesc,
+                 QStringLiteral("通过忽略一些依赖关系来断开 ladybird-2026.48.0-1.fc44.x86_64"));
+        QCOMPARE(prompt.options[2].value, QStringLiteral("c"));
+        QVERIFY(prompt.options[2].isDefault);
+    }
+
+    void parsesMultilineEnglishProblemSolutions() {
+        QString header;
+        const auto sols = rpm_gui::parseProblemSolutions(
+            QStringLiteral(
+                "Problem: 1: nothing provides 'foo' needed by bar-1.0.x86_64\n"
+                " Solution 1: Following actions will be done:\n"
+                "  do not install bar-1.0.x86_64\n"
+                " Solution 2: break bar-1.0.x86_64 by ignoring some of its dependencies\n"),
+            &header);
+        QVERIFY(header.contains(QStringLiteral("nothing provides 'foo'")));
+        QVERIFY(sols.value(QStringLiteral("1")).contains(QStringLiteral("do not install bar-1.0.x86_64")));
+        QVERIFY(sols.value(QStringLiteral("2")).contains(QStringLiteral("ignoring some of its dependencies")));
+    }
 };
 
 QTEST_MAIN(TestZypper)

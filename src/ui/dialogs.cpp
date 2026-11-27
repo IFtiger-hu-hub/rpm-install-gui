@@ -1,9 +1,49 @@
 #include "ui/dialogs.hpp"
 
+#include <QButtonGroup>
+#include <QDialog>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QScrollArea>
+#include <QVBoxLayout>
 
 namespace rpm_gui {
+
+namespace {
+
+QString findCancelValue(const PromptRequest& prompt) {
+    for (const PromptOption& opt : prompt.options) {
+        if (opt.value == QLatin1String("c") || opt.value == QLatin1String("n")) {
+            return opt.value;
+        }
+    }
+    return QStringLiteral("c");
+}
+
+bool isCancelOption(const PromptRequest& prompt, const PromptOption& opt) {
+    if (opt.value == QLatin1String("c") && prompt.options.size() > 2) {
+        return true;
+    }
+    return false;
+}
+
+bool hasIgnoreDependencyHint(const PromptRequest& prompt) {
+    for (const PromptOption& opt : prompt.options) {
+        const QString combined = (opt.detailedDesc + QLatin1Char(' ') + opt.desc).toLower();
+        if (combined.contains(QStringLiteral("忽略一些依赖关系")) ||
+            combined.contains(QLatin1String("ignoring some of its dependencies"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
 
 bool confirmUnsignedInstall(QWidget* parent, const QList<PackageInfo>& packages) {
     QStringList lines;
@@ -41,6 +81,146 @@ bool confirmUnsignedInstall(QWidget* parent, const QList<PackageInfo>& packages)
 
     box.exec();
     return box.clickedButton() == proceedBtn;
+}
+
+PromptDecision askZypperPrompt(QWidget* parent, const PromptRequest& prompt) {
+    const bool isProblemPrompt =
+        prompt.id == QLatin1String("1") || !prompt.problemText.isEmpty();
+    const QString cancelVal = findCancelValue(prompt);
+
+    QDialog dlg(parent);
+    dlg.setWindowTitle(isProblemPrompt ? QStringLiteral("依赖关系冲突")
+                                       : QStringLiteral("需要确认安装操作"));
+    dlg.resize(620, 420);
+    dlg.setMinimumSize(500, 320);
+
+    auto* root = new QVBoxLayout(&dlg);
+    root->setContentsMargins(16, 16, 16, 16);
+    root->setSpacing(12);
+
+    // Warning / problem box
+    auto* warnBox = new QFrame(&dlg);
+    warnBox->setObjectName(QStringLiteral("SolverProblemBox"));
+    warnBox->setStyleSheet(QStringLiteral(
+        "#SolverProblemBox { background-color: rgba(243, 156, 18, 0.14); "
+        "border: 1px solid rgba(243, 156, 18, 0.65); border-radius: 8px; }"));
+    auto* warnLayout = new QHBoxLayout(warnBox);
+    warnLayout->setContentsMargins(12, 10, 12, 10);
+    warnLayout->setSpacing(10);
+
+    auto* iconLbl = new QLabel(warnBox);
+    iconLbl->setFixedSize(28, 28);
+    const QIcon warnIcon = QIcon::fromTheme(QStringLiteral("dialog-warning"));
+    if (!warnIcon.isNull()) {
+        iconLbl->setPixmap(warnIcon.pixmap(26, 26));
+    }
+    warnLayout->addWidget(iconLbl, 0, Qt::AlignmentFlag::AlignTop);
+
+    auto* msgCol = new QVBoxLayout();
+    msgCol->setSpacing(6);
+    auto* heading = new QLabel(
+        isProblemPrompt ? QStringLiteral("检测到依赖或软件源冲突，请选择处理方案：")
+                        : QStringLiteral("zypper 需要您的确认以继续："),
+        warnBox);
+    QFont headingFont = heading->font();
+    headingFont.setBold(true);
+    heading->setFont(headingFont);
+    msgCol->addWidget(heading);
+
+    QString bodyText = !prompt.problemText.isEmpty() ? prompt.problemText : prompt.text;
+    if (!prompt.description.isEmpty() && !bodyText.contains(prompt.description)) {
+        if (!bodyText.isEmpty()) {
+            bodyText.append(QStringLiteral("\n\n"));
+        }
+        bodyText.append(prompt.description);
+    }
+
+    auto* bodyLbl = new QLabel(bodyText, warnBox);
+    bodyLbl->setWordWrap(true);
+    bodyLbl->setTextInteractionFlags(Qt::TextInteractionFlag::TextSelectableByMouse);
+    msgCol->addWidget(bodyLbl);
+
+    if (hasIgnoreDependencyHint(prompt)) {
+        auto* tipLbl = new QLabel(
+            QStringLiteral("提示：跨发行版 RPM（如 Fedora 包）常因软件包命名差异触发此提示，可选择忽略缺失依赖继续安装，其余正常依赖仍会自动安装。"),
+            warnBox);
+        tipLbl->setWordWrap(true);
+        tipLbl->setStyleSheet(QStringLiteral("color: rgba(128, 128, 128, 0.95);"));
+        msgCol->addWidget(tipLbl);
+    }
+
+    warnLayout->addLayout(msgCol, 1);
+    root->addWidget(warnBox);
+
+    // Scrollable radio options
+    auto* scroll = new QScrollArea(&dlg);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::Shape::NoFrame);
+    auto* optsContainer = new QWidget(scroll);
+    auto* optsLayout = new QVBoxLayout(optsContainer);
+    optsLayout->setContentsMargins(4, 4, 4, 4);
+    optsLayout->setSpacing(8);
+
+    auto* btnGroup = new QButtonGroup(&dlg);
+    QList<QPair<QRadioButton*, QString>> radioChoices;
+
+    for (const PromptOption& opt : prompt.options) {
+        if (isCancelOption(prompt, opt)) {
+            continue;
+        }
+
+        QString labelText;
+        if (!opt.detailedDesc.isEmpty()) {
+            labelText = QStringLiteral("解决方案 %1：%2").arg(opt.value, opt.detailedDesc);
+        } else if (!opt.desc.isEmpty()) {
+            labelText = QStringLiteral("[%1] %2").arg(opt.value, opt.desc);
+        } else {
+            labelText = opt.value;
+        }
+
+        auto* radio = new QRadioButton(labelText, optsContainer);
+        radio->setStyleSheet(QStringLiteral("QRadioButton { padding: 4px; }"));
+        btnGroup->addButton(radio);
+        optsLayout->addWidget(radio);
+        radioChoices.append({radio, opt.value});
+
+        if (opt.isDefault) {
+            radio->setChecked(true);
+        }
+    }
+
+    if (!radioChoices.isEmpty() && btnGroup->checkedButton() == nullptr) {
+        radioChoices.first().first->setChecked(true);
+    }
+    optsLayout->addStretch(1);
+    scroll->setWidget(optsContainer);
+    root->addWidget(scroll, 1);
+
+    // Buttons
+    auto* btnRow = new QHBoxLayout();
+    btnRow->addStretch(1);
+    auto* cancelBtn = new QPushButton(QStringLiteral("取消安装"), &dlg);
+    auto* okBtn = new QPushButton(QStringLiteral("应用所选方案并继续"), &dlg);
+    okBtn->setDefault(true);
+    okBtn->setEnabled(!radioChoices.isEmpty());
+
+    QObject::connect(cancelBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
+    QObject::connect(okBtn, &QPushButton::clicked, &dlg, &QDialog::accept);
+
+    btnRow->addWidget(cancelBtn);
+    btnRow->addWidget(okBtn);
+    root->addLayout(btnRow);
+
+    if (dlg.exec() != QDialog::Accepted) {
+        return {true, cancelVal};
+    }
+
+    for (const auto& pair : radioChoices) {
+        if (pair.first->isChecked()) {
+            return {false, pair.second};
+        }
+    }
+    return {true, cancelVal};
 }
 
 }  // namespace rpm_gui

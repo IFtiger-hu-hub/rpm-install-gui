@@ -533,6 +533,7 @@ void MainWindow::startInstall(const InstallOptions& options) {
     }
     installer_ = new PrivilegeInstaller(this);
     connect(installer_, &PrivilegeInstaller::eventReceived, this, &MainWindow::onInstallEvent);
+    connect(installer_, &PrivilegeInstaller::promptRequested, this, &MainWindow::onInstallPromptRequested);
     connect(installer_, &PrivilegeInstaller::finished, this, &MainWindow::onInstallFinished);
     installer_->start(options);
 }
@@ -562,6 +563,21 @@ void MainWindow::onInstallEvent(const InstallEvent& event) {
         case InstallEvent::Kind::Error:
             progressLogs_->appendLine(event.message);
             break;
+        case InstallEvent::Kind::Prompt:
+            break;
+    }
+}
+
+void MainWindow::onInstallPromptRequested(const PromptRequest& prompt) {
+    progressStep_->setText(QStringLiteral("等待您选择依赖或安装冲突解决方案…"));
+    const PromptDecision decision = askZypperPrompt(this, prompt);
+    if (installer_ != nullptr) {
+        installer_->respondToPrompt(decision.value, decision.cancelled);
+    }
+    if (!decision.cancelled) {
+        progressStep_->setText(QStringLiteral("正在应用所选方案并继续安装…"));
+    } else {
+        progressStep_->setText(QStringLiteral("正在取消安装…"));
     }
 }
 

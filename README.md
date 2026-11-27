@@ -20,6 +20,7 @@
   - 横幅支持一键展开「校验详情」。
 - **干净可读日志 & 平滑进度**：基于 `QXmlStreamReader` 状态机增量解析 `zypper --xmlout`，同阶段进度单调去抖不回跳；日志仅呈现干净中文文本，绝不暴露原始 XML；支持「跳过刷新软件源（更快）」选项。
 - **即装即用体验**：依赖与文件清单支持实时搜索过滤；安装成功后自动识别 `.desktop` 入口并在结果页提供一键**「启动应用」**按钮。
+- **交互式依赖冲突解决**：当安装跨发行版 RPM（例如 Fedora `.fc44` 包因依赖命名差异提示缺少某个字体或库）时，通过 PTY 桥接解析 `zypper --xmlout` 的 `<prompt>` 协议并弹出原生「依赖关系冲突」决策框，允许选择忽略该缺失依赖继续安装，同时仍由 `zypper` 自动安装其余正常依赖。
 - **原生桌面集成**：安装 RPM 后自动注册 KDE Dolphin 右键服务菜单、应用图标与 Polkit 中文认证策略；界面内支持一键设为双击 `.rpm` 默认打开方式。
 
 ---
@@ -31,7 +32,7 @@
 从 [GitHub Releases](https://github.com/IFtiger-hu-hub/rpm-install-gui/releases) 下载对应架构的 `rpm-install-gui-*.rpm`：
 
 ```bash
-sudo zypper in ./rpm-install-gui-0.3.0-1.x86_64.rpm
+sudo zypper in ./rpm-install-gui-0.4.0-1.x86_64.rpm
 ```
 
 安装完成后即自动注册：
@@ -61,7 +62,7 @@ sudo zypper in cmake ninja gcc-c++ qt6-core-devel qt6-gui-devel qt6-widgets-deve
 git clone https://github.com/IFtiger-hu-hub/rpm-install-gui.git
 cd rpm-install-gui
 ./scripts/build-rpm.sh
-# 生成的包位于 dist/rpm-install-gui-0.3.0-1.x86_64.rpm
+# 生成的包位于 dist/rpm-install-gui-0.4.0-1.x86_64.rpm
 ```
 
 ### 方式三：用户态编译安装（免 root）

@@ -1,5 +1,7 @@
 #include "core/zypper_parser.hpp"
 
+#include <QRegularExpression>
+
 #include <algorithm>
 
 namespace rpm_gui {
@@ -38,7 +40,74 @@ QString stripTrailingColon(QString label) {
     return label.trimmed();
 }
 
+bool looksLikeSolverProblemMessage(const QString& text) {
+    return text.contains(QStringLiteral("问题：")) ||
+           text.contains(QStringLiteral("问题:")) ||
+           text.contains(QStringLiteral("Problem:")) ||
+           text.contains(QStringLiteral("解决方案")) ||
+           text.contains(QStringLiteral("Solution "));
+}
+
 }  // namespace
+
+QHash<QString, QString> parseProblemSolutions(
+    const QString& messageText,
+    QString* problemHeaderOut) {
+    static const QRegularExpression solutionStartRe(
+        QStringLiteral("^\\s*(?:解决方案|Solution)\\s*(\\d+)\\s*[：:]\\s*(.*)$"));
+    static const QRegularExpression problemLineRe(
+        QStringLiteral("^\\s*(?:问题|Problem)\\s*[：:]"));
+
+    QHash<QString, QString> solutions;
+    QStringList problemLines;
+    QString currentSolNum;
+    QStringList currentSolParts;
+
+    auto flushSolution = [&]() {
+        if (!currentSolNum.isEmpty()) {
+            solutions.insert(currentSolNum, currentSolParts.join(QLatin1Char(' ')).trimmed());
+            currentSolNum.clear();
+            currentSolParts.clear();
+        }
+    };
+
+    const QStringList lines = messageText.split(QLatin1Char('\n'));
+    for (const QString& rawLine : lines) {
+        const QString trimmed = rawLine.trimmed();
+        const QRegularExpressionMatch solMatch = solutionStartRe.match(rawLine);
+        if (solMatch.hasMatch()) {
+            flushSolution();
+            currentSolNum = solMatch.captured(1);
+            const QString firstPart = solMatch.captured(2).trimmed();
+            if (!firstPart.isEmpty()) {
+                currentSolParts.append(firstPart);
+            }
+            continue;
+        }
+
+        if (!currentSolNum.isEmpty()) {
+            if (trimmed.isEmpty()) {
+                flushSolution();
+            } else if (problemLineRe.match(rawLine).hasMatch()) {
+                flushSolution();
+                problemLines.append(trimmed);
+            } else {
+                currentSolParts.append(trimmed);
+            }
+            continue;
+        }
+
+        if (!trimmed.isEmpty()) {
+            problemLines.append(trimmed);
+        }
+    }
+    flushSolution();
+
+    if (problemHeaderOut != nullptr) {
+        *problemHeaderOut = problemLines.join(QLatin1Char('\n')).trimmed();
+    }
+    return solutions;
+}
 
 void ZypperXmlStreamParser::reset() {
     reader_.clear();
@@ -48,6 +117,15 @@ void ZypperXmlStreamParser::reset() {
     currentMessageBuf_.clear();
     inInstallSummary_ = false;
     currentSummaryBucket_.clear();
+    inPrompt_ = false;
+    inPromptText_ = false;
+    inPromptDescription_ = false;
+    currentPrompt_ = PromptRequest{};
+    currentPromptTextBuf_.clear();
+    currentPromptDescBuf_.clear();
+    pendingProblemMessage_.clear();
+    sawNothingToDo_ = false;
+    sawInstallProgress_ = false;
     phaseMaxPercent_.clear();
     phaseDone_.clear();
     errorMessages_.clear();
@@ -111,6 +189,10 @@ void ZypperXmlStreamParser::handleProgressStart(
     const QXmlStreamAttributes& attrs,
     QList<InstallEvent>& out) {
     const QString progressId = attrs.value(QLatin1String("id")).toString().trimmed();
+    if (progressId == QLatin1String("install-resolvable")) {
+        sawInstallProgress_ = true;
+    }
+
     QString label = stripTrailingColon(attrs.value(QLatin1String("name")).toString().trimmed());
     if (label.isEmpty()) {
         label = QStringLiteral("正在处理…");
@@ -181,6 +263,11 @@ void ZypperXmlStreamParser::handleMessageEnd(QList<InstallEvent>& out) {
         return;
     }
 
+    if (text.contains(QStringLiteral("无事可做")) ||
+        text.contains(QStringLiteral("Nothing to do"), Qt::CaseInsensitive)) {
+        sawNothingToDo_ = true;
+    }
+
     const QString msgType = currentMessageType_.toLower();
     if (msgType == QLatin1String("error")) {
         errorMessages_.append(text);
@@ -201,6 +288,14 @@ void ZypperXmlStreamParser::handleMessageEnd(QList<InstallEvent>& out) {
         return;
     }
 
+    if (looksLikeSolverProblemMessage(text)) {
+        if (pendingProblemMessage_.isEmpty()) {
+            pendingProblemMessage_ = text;
+        } else {
+            pendingProblemMessage_.append(QLatin1Char('\n') + text);
+        }
+    }
+
     InstallEvent logEvt;
     logEvt.kind = InstallEvent::Kind::Log;
     logEvt.message = text;
@@ -214,6 +309,36 @@ void ZypperXmlStreamParser::handleMessageEnd(QList<InstallEvent>& out) {
         statusEvt.message = hint;
         out.append(statusEvt);
     }
+}
+
+void ZypperXmlStreamParser::handlePromptEnd(QList<InstallEvent>& out) {
+    inPrompt_ = false;
+    inPromptText_ = false;
+    inPromptDescription_ = false;
+    currentPrompt_.text = currentPromptTextBuf_.trimmed();
+    currentPrompt_.description = currentPromptDescBuf_.trimmed();
+    currentPromptTextBuf_.clear();
+    currentPromptDescBuf_.clear();
+
+    if (!pendingProblemMessage_.isEmpty()) {
+        QString header;
+        const QHash<QString, QString> solutions =
+            parseProblemSolutions(pendingProblemMessage_, &header);
+        currentPrompt_.problemText = header.isEmpty() ? pendingProblemMessage_ : header;
+        for (PromptOption& opt : currentPrompt_.options) {
+            if (solutions.contains(opt.value)) {
+                opt.detailedDesc = solutions.value(opt.value);
+            }
+        }
+        pendingProblemMessage_.clear();
+    }
+
+    InstallEvent evt;
+    evt.kind = InstallEvent::Kind::Prompt;
+    evt.message = currentPrompt_.text;
+    evt.prompt = currentPrompt_;
+    out.append(evt);
+    currentPrompt_ = PromptRequest{};
 }
 
 QList<InstallEvent> ZypperXmlStreamParser::drainTokens() {
@@ -241,10 +366,34 @@ QList<InstallEvent> ZypperXmlStreamParser::drainTokens() {
             } else if (inInstallSummary_ && !currentSummaryBucket_.isEmpty() &&
                        tag == QLatin1String("solvable")) {
                 summaryCounts_[currentSummaryBucket_] = summaryCounts_.value(currentSummaryBucket_) + 1;
+            } else if (tag == QLatin1String("prompt")) {
+                inPrompt_ = true;
+                inPromptText_ = false;
+                inPromptDescription_ = false;
+                currentPrompt_ = PromptRequest{};
+                currentPrompt_.id = reader_.attributes().value(QLatin1String("id")).toString();
+                currentPromptTextBuf_.clear();
+                currentPromptDescBuf_.clear();
+            } else if (inPrompt_ && tag == QLatin1String("text")) {
+                inPromptText_ = true;
+            } else if (inPrompt_ && tag == QLatin1String("description")) {
+                inPromptDescription_ = true;
+            } else if (inPrompt_ && tag == QLatin1String("option")) {
+                PromptOption opt;
+                opt.value = reader_.attributes().value(QLatin1String("value")).toString();
+                opt.desc = reader_.attributes().value(QLatin1String("desc")).toString();
+                opt.isDefault =
+                    (reader_.attributes().value(QLatin1String("default")).toString() ==
+                     QLatin1String("1"));
+                currentPrompt_.options.append(opt);
             }
         } else if (token == QXmlStreamReader::Characters) {
             if (inMessage_) {
                 currentMessageBuf_.append(reader_.text());
+            } else if (inPromptText_) {
+                currentPromptTextBuf_.append(reader_.text());
+            } else if (inPromptDescription_) {
+                currentPromptDescBuf_.append(reader_.text());
             }
         } else if (token == QXmlStreamReader::EndElement) {
             const QString tag = reader_.name().toString();
@@ -268,6 +417,12 @@ QList<InstallEvent> ZypperXmlStreamParser::drainTokens() {
                     logEvt.message = msg;
                     events.append(logEvt);
                 }
+            } else if (inPrompt_ && tag == QLatin1String("text")) {
+                inPromptText_ = false;
+            } else if (inPrompt_ && tag == QLatin1String("description")) {
+                inPromptDescription_ = false;
+            } else if (inPrompt_ && tag == QLatin1String("prompt")) {
+                handlePromptEnd(events);
             }
         }
     }
@@ -277,6 +432,9 @@ QList<InstallEvent> ZypperXmlStreamParser::drainTokens() {
 
 QStringList buildZypperHelperArgs(const InstallOptions& options) {
     QStringList args{QStringLiteral("--backend"), QStringLiteral("zypper")};
+    if (options.interactive) {
+        args.append(QStringLiteral("--interactive"));
+    }
     if (options.allowUnsigned) {
         args.append(QStringLiteral("--allow-unsigned"));
     }

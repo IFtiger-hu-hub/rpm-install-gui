@@ -133,6 +133,22 @@ struct InstallOptions {
     bool allowDowngrade = false;
     bool forceReinstall = false;
     bool noRefresh = false;
+    bool interactive = true;
+};
+
+struct PromptOption {
+    QString value;
+    QString desc;
+    QString detailedDesc;
+    bool isDefault = false;
+};
+
+struct PromptRequest {
+    QString id;
+    QString text;
+    QString description;
+    QString problemText;
+    QList<PromptOption> options;
 };
 
 struct InstallEvent {
@@ -142,6 +158,7 @@ struct InstallEvent {
         Status,
         Summary,
         Error,
+        Prompt,
     };
 
     Kind kind = Kind::Log;
@@ -150,6 +167,7 @@ struct InstallEvent {
     QString raw;
     QString progressId;
     bool done = false;
+    std::optional<PromptRequest> prompt;
 };
 
 struct InstallResult {
@@ -175,5 +193,7 @@ struct DesktopAppEntry {
 
 Q_DECLARE_METATYPE(rpm_gui::PackageInfo)
 Q_DECLARE_METATYPE(QList<rpm_gui::PackageInfo>)
+Q_DECLARE_METATYPE(rpm_gui::PromptOption)
+Q_DECLARE_METATYPE(rpm_gui::PromptRequest)
 Q_DECLARE_METATYPE(rpm_gui::InstallEvent)
 Q_DECLARE_METATYPE(rpm_gui::InstallResult)

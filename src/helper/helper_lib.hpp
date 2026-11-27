@@ -16,6 +16,7 @@ struct HelperArgs {
     bool allow_downgrade = false;
     bool force = false;
     bool no_refresh = false;
+    bool interactive = false;
     std::vector<std::string> files;
 };
 

@@ -107,6 +107,28 @@ private slots:
         QVERIFY(findIdx("--force") > installIdx);
         QVERIFY(doubleDashIdx > installIdx);
         QCOMPARE(cmd[static_cast<std::size_t>(doubleDashIdx + 1)], validated[0]);
+        QVERIFY(findIdx("--non-interactive") >= 0);
+
+        const rpm_helper::HelperArgs interactiveParsed = rpm_helper::parseHelperArgs({
+            "--interactive",
+            "--",
+            rpmFile.string(),
+        });
+        QVERIFY(interactiveParsed.interactive);
+        const std::vector<std::string> interactiveCmd =
+            rpm_helper::buildZypperCommand(validated, interactiveParsed, "/usr/bin/zypper");
+        bool hasNonInteractive = false;
+        bool hasXmlout = false;
+        for (const std::string& item : interactiveCmd) {
+            if (item == "--non-interactive") {
+                hasNonInteractive = true;
+            }
+            if (item == "--xmlout") {
+                hasXmlout = true;
+            }
+        }
+        QVERIFY(!hasNonInteractive);
+        QVERIFY(hasXmlout);
     }
 };
 

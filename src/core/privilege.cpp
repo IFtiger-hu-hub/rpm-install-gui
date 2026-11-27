@@ -5,6 +5,8 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 
+#include <algorithm>
+
 namespace rpm_gui {
 
 namespace {
@@ -12,6 +14,12 @@ namespace {
 bool isExecutableFile(const QString& path) {
     const QFileInfo info(path);
     return info.exists() && info.isFile() && info.isExecutable();
+}
+
+bool promptHasOption(const PromptRequest& prompt, const QString& value) {
+    return std::any_of(prompt.options.cbegin(), prompt.options.cend(), [&](const PromptOption& opt) {
+        return opt.value == value;
+    });
 }
 
 }  // namespace
@@ -73,6 +81,7 @@ PrivilegeInstaller::PrivilegeInstaller(QObject* parent) : QObject(parent) {}
 void PrivilegeInstaller::start(const InstallOptions& options) {
     options_ = options;
     cancelRequested_ = false;
+    userCancelledPrompt_ = false;
     completed_ = false;
     rawXml_.clear();
     readableLines_.clear();
@@ -128,8 +137,41 @@ void PrivilegeInstaller::requestCancel() {
     }
 }
 
+void PrivilegeInstaller::respondToPrompt(const QString& answer, bool isCancel) {
+    if (isCancel) {
+        userCancelledPrompt_ = true;
+    }
+
+    const QString msg = isCancel
+                            ? QStringLiteral("→ 用户取消了操作（输入 %1）").arg(answer)
+                            : QStringLiteral("→ 已选择方案：%1").arg(answer);
+    readableLines_.append(msg);
+    InstallEvent logEvt;
+    logEvt.kind = InstallEvent::Kind::Log;
+    logEvt.message = msg;
+    emit eventReceived(logEvt);
+
+    if (proc_ != nullptr && proc_->state() == QProcess::Running) {
+        const QByteArray payload = (answer + QLatin1Char('\n')).toUtf8();
+        proc_->write(payload);
+    }
+}
+
 void PrivilegeInstaller::dispatchEvents(const QList<InstallEvent>& events) {
     for (const InstallEvent& evt : events) {
+        if (evt.kind == InstallEvent::Kind::Prompt && evt.prompt.has_value()) {
+            const PromptRequest& prompt = *evt.prompt;
+            // Automatically confirm the standard summary "Continue? [y/n]" prompt.
+            if (prompt.id == QLatin1String("0") && promptHasOption(prompt, QStringLiteral("y"))) {
+                if (proc_ != nullptr && proc_->state() == QProcess::Running) {
+                    proc_->write("y\n");
+                }
+                continue;
+            }
+            emit promptRequested(prompt);
+            continue;
+        }
+
         if ((evt.kind == InstallEvent::Kind::Log || evt.kind == InstallEvent::Kind::Error) &&
             !evt.message.isEmpty()) {
             readableLines_.append(evt.message);
@@ -197,7 +239,7 @@ void PrivilegeInstaller::onProcessFinished(int exitCode, QProcess::ExitStatus ex
     result.durationSeconds = duration;
     result.rawXml = rawXml_;
 
-    if (cancelRequested_) {
+    if (cancelRequested_ || userCancelledPrompt_) {
         result.success = false;
         result.cancelled = true;
         result.summary = QStringLiteral("已取消安装");
@@ -216,6 +258,17 @@ void PrivilegeInstaller::onProcessFinished(int exitCode, QProcess::ExitStatus ex
     }
 
     if (exitStatus == QProcess::NormalExit && exitCode == 0) {
+        if (parser_.totalAffectedPackages() == 0 && parser_.sawNothingToDo() &&
+            !parser_.sawInstallProgress()) {
+            result.success = true;
+            result.cancelled = false;
+            result.installedCount = 0;
+            result.summary = QStringLiteral("未安装任何软件包（已按所选方案跳过安装，用时 %1 秒）。")
+                                 .arg(duration, 0, 'f', 1);
+            emit finished(result);
+            return;
+        }
+
         const int total =
             parser_.totalAffectedPackages() > 0 ? parser_.totalAffectedPackages()
                                                 : options_.rpmPaths.size();

@@ -54,6 +54,8 @@ HelperArgs parseHelperArgs(const std::vector<std::string>& argv) {
                 result.force = true;
             } else if (arg == "--no-refresh") {
                 result.no_refresh = true;
+            } else if (arg == "--interactive") {
+                result.interactive = true;
             } else if (arg == "--backend") {
                 if (i + 1 >= argv.size()) {
                     throw HelperValidationError("--backend 缺少参数值。");
@@ -169,9 +171,11 @@ std::vector<std::string> buildZypperCommand(
 
     std::vector<std::string> cmd = {
         binary,
-        "--non-interactive",
-        "--xmlout",
     };
+    if (!args.interactive) {
+        cmd.emplace_back("--non-interactive");
+    }
+    cmd.emplace_back("--xmlout");
     if (args.no_refresh) {
         cmd.emplace_back("--no-refresh");
     }

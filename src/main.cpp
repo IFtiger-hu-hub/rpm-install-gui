@@ -13,12 +13,14 @@
 #include <cstdio>
 
 #ifndef RPM_INSTALL_GUI_VERSION
-#define RPM_INSTALL_GUI_VERSION "0.3.0"
+#define RPM_INSTALL_GUI_VERSION "0.4.0"
 #endif
 
 int main(int argc, char* argv[]) {
     qRegisterMetaType<rpm_gui::PackageInfo>("rpm_gui::PackageInfo");
     qRegisterMetaType<QList<rpm_gui::PackageInfo>>("QList<rpm_gui::PackageInfo>");
+    qRegisterMetaType<rpm_gui::PromptOption>("rpm_gui::PromptOption");
+    qRegisterMetaType<rpm_gui::PromptRequest>("rpm_gui::PromptRequest");
     qRegisterMetaType<rpm_gui::InstallEvent>("rpm_gui::InstallEvent");
     qRegisterMetaType<rpm_gui::InstallResult>("rpm_gui::InstallResult");
 

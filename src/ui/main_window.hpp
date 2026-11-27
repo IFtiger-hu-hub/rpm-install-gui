@@ -76,6 +76,7 @@ private slots:
     void onPackageSelected(int index);
     void onInstallClicked();
     void onInstallEvent(const rpm_gui::InstallEvent& event);
+    void onInstallPromptRequested(const rpm_gui::PromptRequest& prompt);
     void onInstallFinished(const rpm_gui::InstallResult& result);
     void onLaunchAppClicked();
     void onCopyResultLogs();
