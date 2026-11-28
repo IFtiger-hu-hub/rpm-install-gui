@@ -90,6 +90,9 @@ private slots:
 
     void explainExitCodeCases() {
         QVERIFY(explainExitCode(126, {}).contains(QStringLiteral("取消")));
+        QVERIFY(explainExitCode(127,
+                                {QStringLiteral("Error executing /home/u/.local/libexec/rpm-install-gui/rpm-install-gui-helper: Permission denied")})
+                    .contains(QStringLiteral("SELinux")));
         QVERIFY(explainExitCode(7, {}).contains(QStringLiteral("正在运行")));
         QVERIFY(explainExitCode(104, {QStringLiteral("nothing provides libfoo.so.1()(64bit)")})
                     .contains(QStringLiteral("依赖解析失败")));

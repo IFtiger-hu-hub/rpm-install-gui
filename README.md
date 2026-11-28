@@ -65,7 +65,9 @@ cd rpm-install-gui
 # 生成的包位于 dist/rpm-install-gui-0.4.1-1.x86_64.rpm
 ```
 
-### 方式三：用户态编译安装（免 root）
+### 方式三：用户态编译安装（仅限未开启 SELinux 的开发调试）
+
+> 注意：openSUSE Tumbleweed 默认开启 SELinux (`enforcing`)，`pkexec` 会拒绝执行 `~/.local/libexec/` 下的二进制（`Permission denied`）。生产使用请优先通过上方**方式一/方式二**安装 RPM 包到 `/usr`。
 
 ```bash
 ./scripts/install.sh

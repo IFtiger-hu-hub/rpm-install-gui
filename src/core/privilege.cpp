@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
 
@@ -14,6 +15,14 @@ namespace {
 bool isExecutableFile(const QString& path) {
     const QFileInfo info(path);
     return info.exists() && info.isFile() && info.isExecutable();
+}
+
+bool isSelinuxEnforcing() {
+    QFile enforceFile(QStringLiteral("/sys/fs/selinux/enforce"));
+    if (!enforceFile.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    return enforceFile.read(4).trimmed() == "1";
 }
 
 bool promptHasOption(const PromptRequest& prompt, const QString& value) {
@@ -33,7 +42,16 @@ QString resolvePkexecBinary() {
 }
 
 QString resolveHelperPath() {
+    const QString systemPath = QStringLiteral("/usr/libexec/rpm-install-gui/rpm-install-gui-helper");
     const QString appDir = QCoreApplication::applicationDirPath();
+
+    // When installed in /usr or running under SELinux enforcing, pkexec blocks executing
+    // binaries from ~/.local (gconf_home_t / user_home_t), so prefer the system helper.
+    if ((appDir.startsWith(QLatin1String("/usr/")) || isSelinuxEnforcing()) &&
+        isExecutableFile(systemPath)) {
+        return systemPath;
+    }
+
     if (!appDir.isEmpty()) {
         const QString sibling = QDir(appDir).filePath(QStringLiteral("rpm-install-gui-helper"));
         if (isExecutableFile(sibling)) {
@@ -54,7 +72,6 @@ QString resolveHelperPath() {
     }
 #endif
 
-    const QString systemPath = QStringLiteral("/usr/libexec/rpm-install-gui/rpm-install-gui-helper");
     if (isExecutableFile(systemPath)) {
         return systemPath;
     }

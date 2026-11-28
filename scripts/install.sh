@@ -13,18 +13,23 @@ HELPER_PATH="$LIBEXEC_DIR/rpm-install-gui-helper"
 ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
 
 WITH_POLKIT=0
+FORCE=0
 for arg in "$@"; do
   case "$arg" in
     --with-polkit)
       WITH_POLKIT=1
       ;;
+    --force)
+      FORCE=1
+      ;;
     -h|--help)
       cat << 'USAGE'
-用法: ./scripts/install.sh [--with-polkit]
+用法: ./scripts/install.sh [--with-polkit] [--force]
 
 选项:
   --with-polkit   可选，通过 sudo 安装 Polkit 策略文件到 /usr/share/polkit-1/actions/
                   以定制系统密码弹窗的中文提示文案。默认仅用户态编译安装，无需 root。
+  --force         即使检测到系统已安装 rpm-install-gui RPM 包，也强制安装用户态副本。
 USAGE
       exit 0
       ;;
@@ -38,6 +43,21 @@ done
 if [[ "$(id -u)" -eq 0 ]]; then
   echo "请使用普通用户运行此安装脚本，不要直接用 root 执行。" >&2
   exit 1
+fi
+
+if [[ "$FORCE" -eq 0 ]] && command -v rpm >/dev/null 2>&1 && rpm -q rpm-install-gui >/dev/null 2>&1; then
+  cat << 'WARN'
+检测到系统已通过 RPM 包安装了 rpm-install-gui（位于 /usr/bin 与 /usr/libexec）。
+为避免 ~/.local 副本覆盖系统入口并触发 SELinux 拒绝 pkexec 执行，已跳过用户态安装。
+如需更新系统版，请运行：./scripts/build-rpm.sh && sudo zypper in ./dist/rpm-install-gui-*.rpm
+如确需用户态覆盖安装，请加 --force 参数。
+WARN
+  exit 0
+fi
+
+if [[ -r /sys/fs/selinux/enforce ]] && [[ "$(cat /sys/fs/selinux/enforce 2>/dev/null || echo 0)" == "1" ]]; then
+  echo "提示：检测到系统处于 SELinux enforcing 模式，pkexec 可能会拒绝执行 ~/.local/libexec 下的提权程序。" >&2
+  echo "      推荐使用 RPM 包安装：./scripts/build-rpm.sh && sudo zypper in ./dist/rpm-install-gui-*.rpm" >&2
 fi
 
 for tool in cmake g++; do

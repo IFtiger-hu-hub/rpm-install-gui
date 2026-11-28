@@ -467,13 +467,6 @@ QString explainExitCode(int exitCode, const QStringList& errorMessages, const QS
     if (exitCode == 126) {
         return QStringLiteral("已取消管理员密码授权。");
     }
-    if (exitCode == 127) {
-        return QStringLiteral("管理员权限认证失败或无法启动授权服务（pkexec 返回 127）。");
-    }
-    if (exitCode == 7) {
-        return QStringLiteral(
-            "检测到另一个软件包管理器（如 YaST、Discover 或终端 zypper）正在运行，请先关闭后再重试。");
-    }
 
     QStringList cleaned;
     for (const QString& msg : errorMessages) {
@@ -485,6 +478,20 @@ QString explainExitCode(int exitCode, const QStringList& errorMessages, const QS
 
     const QString joinedLower =
         (cleaned.join(QLatin1Char('\n')) + QLatin1Char('\n') + rawLogs).toLower();
+
+    if (exitCode == 127) {
+        if (joinedLower.contains(QLatin1String("permission denied")) ||
+            joinedLower.contains(QLatin1String("error executing"))) {
+            return QStringLiteral(
+                "pkexec 无法执行提权辅助程序（Permission denied，退出码 127）。"
+                "若系统启用了 SELinux，主目录 ~/.local 下的二进制会被拒绝提权；请改用 RPM 包安装到 /usr，并运行 ./scripts/uninstall.sh 清理冲突的用户态副本。");
+        }
+        return QStringLiteral("管理员权限认证失败或无法启动授权服务（pkexec 返回 127）。");
+    }
+    if (exitCode == 7) {
+        return QStringLiteral(
+            "检测到另一个软件包管理器（如 YaST、Discover 或终端 zypper）正在运行，请先关闭后再重试。");
+    }
 
     if (joinedLower.contains(QLatin1String("signature verification failed")) ||
         joinedLower.contains(QLatin1String("no digest")) ||
