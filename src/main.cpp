@@ -13,7 +13,7 @@
 #include <cstdio>
 
 #ifndef RPM_INSTALL_GUI_VERSION
-#define RPM_INSTALL_GUI_VERSION "0.4.0"
+#define RPM_INSTALL_GUI_VERSION "0.4.1"
 #endif
 
 int main(int argc, char* argv[]) {

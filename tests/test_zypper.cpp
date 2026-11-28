@@ -157,6 +157,45 @@ private slots:
         QVERIFY(sols.value(QStringLiteral("1")).contains(QStringLiteral("do not install bar-1.0.x86_64")));
         QVERIFY(sols.value(QStringLiteral("2")).contains(QStringLiteral("ignoring some of its dependencies")));
     }
+
+    void parsesPromptDescriptionProblemAndSolutions() {
+        const QString xmlStream = QStringLiteral(
+            "<?xml version='1.0'?>\n"
+            "<stream>\n"
+            "<prompt id=\"1\">\n"
+            "<text>请通过数字从以上解决方案中选择，或取消</text>\n"
+            "<description>问题：1: 没有软件源能提供要安装的 future-island-0.2.1-1.opensuse_tumbleweed.x86_64 所需的 &quot;qt6qmlimport(IslandKit.1)&quot;\n"
+            " 解决方案 1： 不安装 future-island-0.2.1-1.opensuse_tumbleweed.x86_64\n"
+            " 解决方案 2： 通过忽略一些依赖关系来断开 future-island-0.2.1-1.opensuse_tumbleweed.x86_64\n"
+            "</description>\n"
+            "<option value=\"1\" desc=\"选择解决方案 1\"/>\n"
+            "<option value=\"2\" desc=\"选择解决方案 2\"/>\n"
+            "<option default=\"1\" value=\"c\" desc=\"取消\"/>\n"
+            "</prompt>\n"
+            "</stream>\n");
+
+        ZypperXmlStreamParser parser;
+        QList<InstallEvent> events = parser.feed(xmlStream);
+        events.append(parser.close());
+
+        QList<InstallEvent> promptEvents;
+        for (const InstallEvent& evt : events) {
+            if (evt.kind == InstallEvent::Kind::Prompt && evt.prompt.has_value()) {
+                promptEvents.append(evt);
+            }
+        }
+        QCOMPARE(promptEvents.size(), 1);
+        const auto prompt = *promptEvents.first().prompt;
+        QCOMPARE(prompt.id, QStringLiteral("1"));
+        QVERIFY(prompt.problemText.contains(QStringLiteral("qt6qmlimport(IslandKit.1)")));
+        QVERIFY(!prompt.problemText.contains(QStringLiteral("解决方案 1")));
+        QVERIFY(prompt.description.isEmpty());
+        QCOMPARE(prompt.options.size(), 3);
+        QCOMPARE(prompt.options[0].detailedDesc,
+                 QStringLiteral("不安装 future-island-0.2.1-1.opensuse_tumbleweed.x86_64"));
+        QCOMPARE(prompt.options[1].detailedDesc,
+                 QStringLiteral("通过忽略一些依赖关系来断开 future-island-0.2.1-1.opensuse_tumbleweed.x86_64"));
+    }
 };
 
 QTEST_MAIN(TestZypper)

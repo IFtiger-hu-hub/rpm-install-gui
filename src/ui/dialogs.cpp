@@ -2,15 +2,21 @@
 
 #include <QButtonGroup>
 #include <QDialog>
+#include <QFont>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMouseEvent>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
+#include <QSizePolicy>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace rpm_gui {
 
@@ -26,10 +32,7 @@ QString findCancelValue(const PromptRequest& prompt) {
 }
 
 bool isCancelOption(const PromptRequest& prompt, const PromptOption& opt) {
-    if (opt.value == QLatin1String("c") && prompt.options.size() > 2) {
-        return true;
-    }
-    return false;
+    return opt.value == QLatin1String("c") && prompt.options.size() > 2;
 }
 
 bool hasIgnoreDependencyHint(const PromptRequest& prompt) {
@@ -42,6 +45,29 @@ bool hasIgnoreDependencyHint(const PromptRequest& prompt) {
     }
     return false;
 }
+
+class ClickableRadioLabel : public QLabel {
+public:
+    ClickableRadioLabel(const QString& text, QRadioButton* radio, QWidget* parent = nullptr)
+        : QLabel(text, parent), radio_(radio) {
+        setWordWrap(true);
+        setCursor(Qt::CursorShape::PointingHandCursor);
+        setSizePolicy(QSizePolicy::Policy::Expanding, QSizePolicy::Policy::Preferred);
+        setTextInteractionFlags(Qt::TextInteractionFlag::TextSelectableByMouse);
+    }
+
+protected:
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if (event != nullptr && event->button() == Qt::MouseButton::LeftButton && radio_ != nullptr &&
+            selectedText().isEmpty()) {
+            radio_->setChecked(true);
+        }
+        QLabel::mouseReleaseEvent(event);
+    }
+
+private:
+    QRadioButton* radio_ = nullptr;
+};
 
 }  // namespace
 
@@ -91,14 +117,14 @@ PromptDecision askZypperPrompt(QWidget* parent, const PromptRequest& prompt) {
     QDialog dlg(parent);
     dlg.setWindowTitle(isProblemPrompt ? QStringLiteral("依赖关系冲突")
                                        : QStringLiteral("需要确认安装操作"));
-    dlg.resize(620, 420);
-    dlg.setMinimumSize(500, 320);
+    dlg.resize(680, 480);
+    dlg.setMinimumSize(540, 380);
 
     auto* root = new QVBoxLayout(&dlg);
     root->setContentsMargins(16, 16, 16, 16);
     root->setSpacing(12);
 
-    // Warning / problem box
+    // Warning / problem box with scrollable body so long text is never clipped
     auto* warnBox = new QFrame(&dlg);
     warnBox->setObjectName(QStringLiteral("SolverProblemBox"));
     warnBox->setStyleSheet(QStringLiteral(
@@ -127,18 +153,33 @@ PromptDecision askZypperPrompt(QWidget* parent, const PromptRequest& prompt) {
     heading->setFont(headingFont);
     msgCol->addWidget(heading);
 
-    QString bodyText = !prompt.problemText.isEmpty() ? prompt.problemText : prompt.text;
-    if (!prompt.description.isEmpty() && !bodyText.contains(prompt.description)) {
-        if (!bodyText.isEmpty()) {
-            bodyText.append(QStringLiteral("\n\n"));
+    QString bodyText;
+    if (isProblemPrompt && !prompt.problemText.isEmpty()) {
+        bodyText = prompt.problemText;
+    } else {
+        bodyText = prompt.text;
+        if (!prompt.description.isEmpty() && !bodyText.contains(prompt.description)) {
+            if (!bodyText.isEmpty()) {
+                bodyText.append(QStringLiteral("\n\n"));
+            }
+            bodyText.append(prompt.description);
         }
-        bodyText.append(prompt.description);
     }
 
-    auto* bodyLbl = new QLabel(bodyText, warnBox);
-    bodyLbl->setWordWrap(true);
-    bodyLbl->setTextInteractionFlags(Qt::TextInteractionFlag::TextSelectableByMouse);
-    msgCol->addWidget(bodyLbl);
+    auto* bodyView = new QPlainTextEdit(warnBox);
+    bodyView->setPlainText(bodyText);
+    bodyView->setReadOnly(true);
+    bodyView->setFrameShape(QFrame::Shape::NoFrame);
+    bodyView->viewport()->setAutoFillBackground(false);
+    bodyView->setStyleSheet(QStringLiteral("QPlainTextEdit { background: transparent; border: none; padding: 0; }"));
+    bodyView->setWordWrapMode(QTextOption::WrapMode::WrapAtWordBoundaryOrAnywhere);
+    const int approxLines = std::max(2, static_cast<int>(bodyText.count(QLatin1Char('\n'))) + 2 +
+                                            static_cast<int>(bodyText.length() / 56));
+    const int lineHeight = bodyView->fontMetrics().lineSpacing();
+    const int targetHeight = std::clamp(approxLines * lineHeight + 12, 64, 180);
+    bodyView->setMinimumHeight(64);
+    bodyView->setMaximumHeight(targetHeight);
+    msgCol->addWidget(bodyView);
 
     if (hasIgnoreDependencyHint(prompt)) {
         auto* tipLbl = new QLabel(
@@ -152,14 +193,14 @@ PromptDecision askZypperPrompt(QWidget* parent, const PromptRequest& prompt) {
     warnLayout->addLayout(msgCol, 1);
     root->addWidget(warnBox);
 
-    // Scrollable radio options
+    // Scrollable wrapped radio options
     auto* scroll = new QScrollArea(&dlg);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::Shape::NoFrame);
     auto* optsContainer = new QWidget(scroll);
     auto* optsLayout = new QVBoxLayout(optsContainer);
     optsLayout->setContentsMargins(4, 4, 4, 4);
-    optsLayout->setSpacing(8);
+    optsLayout->setSpacing(10);
 
     auto* btnGroup = new QButtonGroup(&dlg);
     QList<QPair<QRadioButton*, QString>> radioChoices;
@@ -178,10 +219,18 @@ PromptDecision askZypperPrompt(QWidget* parent, const PromptRequest& prompt) {
             labelText = opt.value;
         }
 
-        auto* radio = new QRadioButton(labelText, optsContainer);
-        radio->setStyleSheet(QStringLiteral("QRadioButton { padding: 4px; }"));
+        auto* rowWidget = new QWidget(optsContainer);
+        auto* rowLayout = new QHBoxLayout(rowWidget);
+        rowLayout->setContentsMargins(2, 2, 2, 2);
+        rowLayout->setSpacing(8);
+
+        auto* radio = new QRadioButton(rowWidget);
         btnGroup->addButton(radio);
-        optsLayout->addWidget(radio);
+        auto* textLbl = new ClickableRadioLabel(labelText, radio, rowWidget);
+
+        rowLayout->addWidget(radio, 0, Qt::AlignmentFlag::AlignTop);
+        rowLayout->addWidget(textLbl, 1);
+        optsLayout->addWidget(rowWidget);
         radioChoices.append({radio, opt.value});
 
         if (opt.isDefault) {

@@ -32,7 +32,7 @@
 从 [GitHub Releases](https://github.com/IFtiger-hu-hub/rpm-install-gui/releases) 下载对应架构的 `rpm-install-gui-*.rpm`：
 
 ```bash
-sudo zypper in ./rpm-install-gui-0.4.0-1.x86_64.rpm
+sudo zypper in ./rpm-install-gui-0.4.1-1.x86_64.rpm
 ```
 
 安装完成后即自动注册：
@@ -62,7 +62,7 @@ sudo zypper in cmake ninja gcc-c++ qt6-core-devel qt6-gui-devel qt6-widgets-deve
 git clone https://github.com/IFtiger-hu-hub/rpm-install-gui.git
 cd rpm-install-gui
 ./scripts/build-rpm.sh
-# 生成的包位于 dist/rpm-install-gui-0.4.0-1.x86_64.rpm
+# 生成的包位于 dist/rpm-install-gui-0.4.1-1.x86_64.rpm
 ```
 
 ### 方式三：用户态编译安装（免 root）

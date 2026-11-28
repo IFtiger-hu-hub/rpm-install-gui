@@ -320,17 +320,28 @@ void ZypperXmlStreamParser::handlePromptEnd(QList<InstallEvent>& out) {
     currentPromptTextBuf_.clear();
     currentPromptDescBuf_.clear();
 
-    if (!pendingProblemMessage_.isEmpty()) {
+    QString problemSource = pendingProblemMessage_;
+    if (!currentPrompt_.description.isEmpty()) {
+        if (problemSource.isEmpty()) {
+            problemSource = currentPrompt_.description;
+        } else if (!problemSource.contains(currentPrompt_.description)) {
+            problemSource.append(QLatin1Char('\n') + currentPrompt_.description);
+        }
+    }
+    pendingProblemMessage_.clear();
+
+    if (!problemSource.isEmpty() && looksLikeSolverProblemMessage(problemSource)) {
         QString header;
-        const QHash<QString, QString> solutions =
-            parseProblemSolutions(pendingProblemMessage_, &header);
-        currentPrompt_.problemText = header.isEmpty() ? pendingProblemMessage_ : header;
+        const QHash<QString, QString> solutions = parseProblemSolutions(problemSource, &header);
+        currentPrompt_.problemText = header.isEmpty() ? problemSource : header;
         for (PromptOption& opt : currentPrompt_.options) {
             if (solutions.contains(opt.value)) {
                 opt.detailedDesc = solutions.value(opt.value);
             }
         }
-        pendingProblemMessage_.clear();
+        if (!solutions.isEmpty() && looksLikeSolverProblemMessage(currentPrompt_.description)) {
+            currentPrompt_.description.clear();
+        }
     }
 
     InstallEvent evt;

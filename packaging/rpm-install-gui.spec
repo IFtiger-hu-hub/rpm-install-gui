@@ -1,5 +1,5 @@
 Name:           rpm-install-gui
-Version:        0.4.0
+Version:        0.4.1
 Release:        1
 Summary:        Graphical RPM package installer for openSUSE
 License:        MIT
@@ -96,6 +96,8 @@ fi
 %{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
 
 %changelog
+* Sat Nov 28 2026 IFtiger-hu-hub <2212363803@qq.com> - 0.4.1-1
+- Fix zypper prompt <description> parsing, prevent truncation in solver warning box, and wrap long solution labels.
 * Sat Nov 28 2026 IFtiger-hu-hub <2212363803@qq.com> - 0.4.0-1
 - Add interactive dependency conflict resolution dialog via PTY-bridged zypper XML prompts.
 * Sat Nov 28 2026 IFtiger-hu-hub <2212363803@qq.com> - 0.3.0-1
